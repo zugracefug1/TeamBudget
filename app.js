@@ -172,14 +172,40 @@
     }
     hideMsg();
     setBusy(true);
+    var filtered = !!(f.dept || f.item || f.from || f.to);
     var listDone = api('list', f).then(function (r) {
       renderSummary(r.data.summary);
       renderKpis(r.data.summary);
       renderExpenses(r.data.expenses);
+      // 경영 분석은 조회 조건과 상관없이 전체 데이터 기준
+      return filtered ? api('list', {}).then(function (all) { return all.data.expenses; }) : r.data.expenses;
+    }).then(function (allExpenses) {
+      if (allExpenses) { analysisData = allExpenses; renderAnalysis(); }
     }).catch(function (e) {
       showMsg('조회 실패: ' + e.message, 'error');
     });
     return Promise.all([listDone, loadHistory()]).then(function () { setBusy(false); });
+  }
+
+  // ── 경영 분석 ──
+  var analysisData = null;
+  function renderAnalysis() {
+    if (!analysisData || !window.BudgetAnalysis) return;
+    try {
+      window.BudgetAnalysis.render(analysisData, budgets, { excludeAnomalies: $('an-exclude').checked });
+    } catch (e) {
+      showMsg('분석 화면을 그리지 못했습니다: ' + e.message, 'error');
+    }
+  }
+
+  // ── 탭 ──
+  function showTab(id) {
+    document.querySelectorAll('.tab').forEach(function (t) {
+      var on = t.getAttribute('data-tab') === id;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tab-panel').forEach(function (p) { p.hidden = p.id !== id; });
   }
 
   // ── 등록 폼 ──
@@ -248,6 +274,7 @@
     $('e-amount').value = x.금액;
     $('e-content').value = x.내용;
     hideFormMsg();
+    showTab('tab-manage');
     setEditMode(id);
     $('form-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
     $('e-amount').focus({ preventScroll: true });
@@ -415,6 +442,12 @@
       return;
     }
     $('login-form').addEventListener('submit', onLogin);
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.addEventListener('click', function () { showTab(t.getAttribute('data-tab')); });
+    });
+    $('an-exclude').addEventListener('change', renderAnalysis);
+    $('btn-print').addEventListener('click', function () { showTab('tab-analysis'); window.print(); });
+    if (window.BudgetAnalysis) window.BudgetAnalysis.bindTooltip($('tab-analysis'));
     $('btn-logout').addEventListener('click', onLogout);
     $('btn-search').addEventListener('click', load);
     $('btn-reset').addEventListener('click', function () {
