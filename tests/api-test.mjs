@@ -1,8 +1,8 @@
 // 웹앱 API 자동 시험 — 실행: node tests/api-test.mjs
-// 주소는 docs/config.js 에서 읽는다. 쿠키·로그인 없이(익명으로) 요청한다.
+// 주소는 config.js 에서 읽는다. 쿠키·로그인 없이(익명으로) 요청한다.
 import { readFileSync } from 'node:fs';
 
-const cfg = readFileSync(new URL('../docs/config.js', import.meta.url), 'utf8');
+const cfg = readFileSync(new URL('../config.js', import.meta.url), 'utf8');
 const URL_ = cfg.match(/WEB_APP_URL:\s*'([^']+)'/)[1];
 
 let pass = 0, fail = 0;

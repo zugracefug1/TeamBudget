@@ -8,16 +8,16 @@
 
 ```
 [GitHub Pages]                         [Google Apps Script 웹앱]          [Google 스프레드시트]
-docs/index.html  ──POST(text/plain)──▶  apps-script/Code.gs  ──읽기/쓰기──▶  예산 / 지출 / 변경이력
-docs/app.js      ◀────── JSON ───────   doPost(e)
-docs/config.js  (웹앱 주소)
+index.html  ──POST(text/plain)──▶  apps-script/Code.gs  ──읽기/쓰기──▶  예산 / 지출 / 변경이력
+app.js      ◀────── JSON ───────   doPost(e)
+config.js  (웹앱 주소)
 ```
 
 | 구분 | 내용 |
 |---|---|
 | 데이터 | 구글 스프레드시트 1개, 시트 3개(예산·지출·변경이력) |
 | 서버 | Apps Script 웹앱 `apps-script/Code.gs` — 배포 설정: **실행: 나 / 액세스: 모든 사용자** |
-| 화면 | GitHub Pages 정적 페이지 `docs/index.html`, `docs/app.js`, `docs/config.js` |
+| 화면 | GitHub Pages 정적 페이지 `index.html`, `app.js`, `config.js` |
 | 로그인 | 만들지 않음 |
 | 통신 | 화면 → 웹앱: `fetch(URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({...})})`. `text/plain` 이라 브라우저 사전요청(CORS preflight)이 생기지 않음. 응답은 JSON |
 
@@ -130,7 +130,7 @@ docs/config.js  (웹앱 주소)
 
 ## 7. 보안 한계 (반드시 이해하고 쓸 것)
 1. **웹앱 주소를 아는 사람은 누구나 읽고 쓸 수 있다.** 액세스가 "모든 사용자"이고 로그인이 없기 때문이다. 웹앱은 배포한 사람 권한으로 실행되므로 시트에 대한 쓰기도 그대로 된다.
-2. **GitHub Pages 에 올리면 웹앱 주소가 공개된다.** `docs/config.js` 는 누구나 내려받을 수 있다. 즉 주소는 숨길 수 없다.
+2. **GitHub Pages 에 올리면 웹앱 주소가 공개된다.** `config.js` 는 누구나 내려받을 수 있다. 즉 주소는 숨길 수 없다.
 3. **페이지에 넣는 비밀번호는 보안이 아니다.** 브라우저로 내려온 JS 는 개발자도구로 누구나 볼 수 있다. 같은 이유로 API 키·토큰도 넣지 않는다.
 4. 작성자는 입력값일 뿐이라 위조할 수 있다. 변경이력도 "누가"를 보장하지 못한다.
 5. 그래서 **가상 데이터만 쓴다.** 실제 예산·인명·거래처 정보는 넣지 않는다.

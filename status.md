@@ -3,7 +3,7 @@
 마지막 갱신: 2026-12-14
 
 ## 현재 상태
-- 1~9단계 모두 완료. 공개 주소: https://zugracefug1.github.io/TeamBudget/ (루트 index.html → docs/ 이동)
+- 1~9단계 모두 완료. 공개 주소: https://zugracefug1.github.io/TeamBudget/ (화면 파일을 저장소 루트로 이동)
 - 시트에 API 이력 없이 직접 수정된 값 있음(생산팀 교육비 예산 115,000,000 / E-0002 111,600,000 / E-0008 320,760,000) → 사용자 확인 대기, 손대지 않음.
 - **다음(사용자 요청): '계정' 시트 기반 로그인 기능 — 설계 확인(권한 구분, 시험 계정) 후 prd·plan 개정·구현.**
 
@@ -32,9 +32,9 @@
 - 스프레드시트 주소: https://drive.google.com/open?id=1RQ_hZxIToY83srl2-rbQiqcgwyXjv_8OoNRL4xBwjt4
 - Apps Script 편집기: https://script.google.com/d/1p8H0O1ABMMrSBP05tiwhi511Vok4yzp6kqORPlER_yr5k1dMXnDUQ31Z/edit
 - Apps Script 배포 ID: AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A (현재 @8)
-- 웹앱 주소: https://script.google.com/macros/s/AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A/exec (docs/config.js 에도 기록)
+- 웹앱 주소: https://script.google.com/macros/s/AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A/exec (루트 config.js 에도 기록)
 - GitHub 저장소: https://github.com/zugracefug1/TeamBudget
-- GitHub Pages 주소: https://zugracefug1.github.io/TeamBudget/ (Pages 소스가 루트라 루트 index.html 이 docs/ 로 이동)
+- GitHub Pages 주소: https://zugracefug1.github.io/TeamBudget/ (Pages 소스: main /(root))
 
 ## 작업 로그
 - 2026-12-14: 요구사항 정리, prd·plan·status·CLAUDE.md 작성.
@@ -54,3 +54,4 @@
 - 2026-12-14: 8단계 — @8 '8단계 최종' 배포, 배포 목록 @HEAD+@8 만 남음 확인, [자동시험] 37건 소프트 삭제로 정리.
 - 2026-12-14: 9단계 — README 작성, TeamBudget 폴더 git init(main)·첫 커밋(.clasp.json 제외, 비밀값 검사 통과). gh auth login --web 2회 미완료.
 - 2026-12-14: 9단계 — 사용자가 웹에서 저장소 생성, git push(main). Pages 소스가 /(root) 로 설정돼 README 가 보여 루트 index.html(→docs/) 추가·푸시. 공개 주소에서 실데이터 표시 확인. 정리 누락된 수식주입 시험 5건 추가 소프트 삭제 → 정상 30건.
+- 2026-12-14: 사용자 요청으로 docs/index.html·app.js·config.js 를 저장소 루트로 이동(이동용 index.html 대체), docs/ 폴더 제거. 문서·시험 경로 수정.

@@ -6,10 +6,10 @@
 
 ## 구조
 ```
-[GitHub Pages: docs/]  ──POST(text/plain)──▶  [Apps Script 웹앱: apps-script/Code.gs]  ──▶  [구글 시트: 예산·지출·변경이력]
+[GitHub Pages: 저장소 루트]  ──POST(text/plain)──▶  [Apps Script 웹앱: apps-script/Code.gs]  ──▶  [구글 시트: 예산·지출·변경이력]
                        ◀──────── JSON ───────
 ```
-- 화면: `docs/index.html`, `docs/app.js`, `docs/config.js`(웹앱 주소)
+- 화면: `index.html`, `app.js`, `config.js`(웹앱 주소)
 - 서버: `apps-script/Code.gs`, `apps-script/appsscript.json` (실행: 나 / 액세스: 모든 사용자)
 - 시험: `node tests/api-test.mjs` — 배포된 웹앱에 익명으로 요청해 조회·등록·수정·삭제·이력·동시 저장을 검사 (실행하면 시트에 `[자동시험]` 데이터가 생깁니다)
 - 문서: `prd.md`(요구사항), `plan.md`(단계), `status.md`(진행 현황), `CLAUDE.md`(작업 규칙)
@@ -22,7 +22,7 @@
 
 ## 보안 한계
 1. **웹앱 주소를 아는 사람은 누구나 읽고 쓸 수 있습니다.** 로그인이 없고 액세스가 "모든 사용자"이기 때문입니다.
-2. 이 저장소의 `docs/config.js` 에 웹앱 주소가 들어 있으므로 **주소는 공개된 것과 같습니다.**
+2. 이 저장소의 `config.js` 에 웹앱 주소가 들어 있으므로 **주소는 공개된 것과 같습니다.**
 3. 페이지에 넣는 비밀번호·키는 브라우저에서 보이므로 보안이 아닙니다. 그래서 넣지 않았습니다.
 4. 작성자는 입력값일 뿐이라 위조할 수 있습니다.
 5. 그래서 **가상 데이터만** 씁니다. 실제 예산·개인정보를 입력하지 마세요.

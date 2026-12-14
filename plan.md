@@ -32,7 +32,7 @@ TeamBudget/
 │  (.clasp.json 은 프로젝트 루트에 생김, git 제외)
 ├─ tests/
 │  └─ api-test.mjs         # 웹앱 API 자동 시험 스크립트(node)
-└─ docs/                   # GitHub Pages 공개 폴더
+├─ index.html, app.js, config.js   # 화면 (GitHub Pages: main 브랜치 루트)
    ├─ index.html
    ├─ app.js
    └─ config.js            # WEB_APP_URL 한 줄 (공개됨 — prd 7장)
@@ -60,7 +60,7 @@ TeamBudget/
 ## 2단계 조회 API + 첫 배포
 🤖
 1. `doPost` 라우터, JSON 응답 헬퍼, `meta`·`list` 작성 → `clasp push`.
-2. `clasp deploy` 로 **웹앱 첫 배포** → 배포 ID·웹앱 주소(…/exec)를 받아 `docs/config.js` 에 기록, status.md 에 배포 ID 기록.
+2. `clasp deploy` 로 **웹앱 첫 배포** → 배포 ID·웹앱 주소(…/exec)를 받아 `config.js` 에 기록, status.md 에 배포 ID 기록.
 3. `tests/api-test.mjs` 로 웹앱에 POST(`text/plain`) → 목록·집행률 계산을 시트 원자료와 대조.
 
 🙋 없음

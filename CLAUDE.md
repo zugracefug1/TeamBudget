@@ -14,8 +14,8 @@
 ## 구조 약속
 - `apps-script/` : clasp 로 올리는 폴더. `Code.gs`(서버 코드 전부), `appsscript.json`(웹앱 설정·권한 범위 고정), `.clasp.json`(스크립트 ID, git 제외).
 - 권한 범위(oauthScopes)는 appsscript.json 에 고정한다. 범위가 바뀌면 사용자가 편집기에서 다시 승인해야 하므로, 바꿔야 하면 먼저 묻는다.
-- `docs/index.html`, `docs/app.js`, `docs/config.js` : 화면. 빌드 도구·외부 라이브러리 없이 순수 HTML/JS.
-- `docs/config.js` 에는 `WEB_APP_URL` 만 둔다. 이 주소는 공개되므로 비밀값이 아니라는 점을 주석으로 남긴다.
+- `index.html`, `app.js`, `config.js` : 화면. 빌드 도구·외부 라이브러리 없이 순수 HTML/JS.
+- `config.js` 에는 `WEB_APP_URL` 만 둔다. 이 주소는 공개되므로 비밀값이 아니라는 점을 주석으로 남긴다.
 - 통신: `POST` + `Content-Type: text/plain;charset=utf-8`, body 는 `{action, payload}` JSON 문자열, 응답은 `{ok, data, warning?, error?}` JSON.
 - 쓰기(create/update/delete)는 `LockService.getScriptLock()` 안에서 처리하고, 같은 잠금 안에서 변경이력을 남긴다.
 - 삭제는 상태를 `삭제` 로만 바꾼다. 지출·변경이력 행을 실제로 지우는 코드는 만들지 않는다(setupSheets 초기화 제외).
