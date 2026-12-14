@@ -3,9 +3,9 @@
 마지막 갱신: 2026-12-14
 
 ## 현재 상태
-- 1~9단계 모두 완료. 공개 주소: https://zugracefug1.github.io/TeamBudget/ (화면 파일을 저장소 루트로 이동)
-- 시트에 API 이력 없이 직접 수정된 값 있음(생산팀 교육비 예산 115,000,000 / E-0002 111,600,000 / E-0008 320,760,000) → 사용자 확인 대기, 손대지 않음.
-- **다음(사용자 요청): '계정' 시트 기반 로그인 기능 — 설계 확인(권한 구분, 시험 계정) 후 prd·plan 개정·구현.**
+- 1~9단계 완료, 10단계 로그인 구현·배포(@9). 로그인 없는 요청 거부 시험 9/9.
+- '계정' 시트 자동 생성됨(비어 있음). **다음: 사용자가 계정 입력 + 시험 계정 전달 → 전체 시험.**
+- 시트에 API 이력 없이 직접 수정된 값(생산팀 교육비 예산 115,000,000 / E-0002 / E-0008) — 사용자 답 없어 그대로 둠.
 
 ## 단계별 현황
 | 단계 | 내용 | 상태 | 완료일 | 🙋 사용자 몫 |
@@ -21,6 +21,8 @@
 | 8 | Apps Script 최종 배포 | 완료 | 2026-12-14 | 없음 |
 | 9 | GitHub Pages 공개 | 완료 | 2026-12-14 | 웹에서 저장소 생성·Pages 설정 (gh 로그인 실패로 대체 경로) |
 
+| 10 | 로그인(계정 시트) | 사용자 확인 대기 | | 계정 입력 + 시험 계정 전달 |
+
 상태 값: 대기 / 진행중 / 사용자 확인 대기 / 완료
 
 ## 확인이 필요한 결정
@@ -31,7 +33,7 @@
 ## 기록할 값 (비밀 아님)
 - 스프레드시트 주소: https://drive.google.com/open?id=1RQ_hZxIToY83srl2-rbQiqcgwyXjv_8OoNRL4xBwjt4
 - Apps Script 편집기: https://script.google.com/d/1p8H0O1ABMMrSBP05tiwhi511Vok4yzp6kqORPlER_yr5k1dMXnDUQ31Z/edit
-- Apps Script 배포 ID: AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A (현재 @8)
+- Apps Script 배포 ID: AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A (현재 @9)
 - 웹앱 주소: https://script.google.com/macros/s/AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A/exec (루트 config.js 에도 기록)
 - GitHub 저장소: https://github.com/zugracefug1/TeamBudget
 - GitHub Pages 주소: https://zugracefug1.github.io/TeamBudget/ (Pages 소스: main /(root))
@@ -56,3 +58,4 @@
 - 2026-12-14: 9단계 — 사용자가 웹에서 저장소 생성, git push(main). Pages 소스가 /(root) 로 설정돼 README 가 보여 루트 index.html(→docs/) 추가·푸시. 공개 주소에서 실데이터 표시 확인. 정리 누락된 수식주입 시험 5건 추가 소프트 삭제 → 정상 30건.
 - 2026-12-14: 사용자 요청으로 docs/index.html·app.js·config.js 를 저장소 루트로 이동(이동용 index.html 대체), docs/ 폴더 제거. 문서·시험 경로 수정.
 - 2026-12-14: 루트 이동 후 사용자 브라우저가 예전 루트(→docs/)를 캐시(max-age=600)해 404 → docs/index.html 을 루트(?v=2)로 이동하는 페이지로 복구. 헤드리스로 docs/→루트 화면 데이터 표시 확인.
+- 2026-12-14: 10단계(추가 요청) — 계정 시트·login/logout·토큰(CacheService 6h)·권한 수정/열람·5회 실패 10분 잠금·비밀번호 솔트+SHA-256×300 해시(첫 로그인 때 변환)·작성자 자동·변경이력 작업자 열. 화면 로그인 창/로그아웃/열람 전용. 시험 스크립트: 환경변수 계정, 만든 데이터 자동 정리. @9 배포, 계정 없이 가능한 시험 9/9.

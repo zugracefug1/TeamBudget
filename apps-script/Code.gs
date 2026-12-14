@@ -1,23 +1,35 @@
 /**
  * 팀 예산관리 — Apps Script 서버 코드
  *
- * ⚠️ 보안 한계 (prd.md 7장)
- *  - 이 웹앱은 "실행: 나 / 액세스: 모든 사용자" 로 배포된다.
- *    웹앱 주소를 아는 사람은 누구나 읽고 쓸 수 있으므로 가상 데이터만 쓴다.
- *  - 페이지에 넣는 비밀번호·키는 브라우저에서 보이므로 보안이 아니다.
+ * 보안 (prd.md 7장)
+ *  - 웹앱은 "실행: 나 / 액세스: 모든 사용자" 로 배포되지만, login 외 모든 요청은
+ *    '계정' 시트로 서버가 확인한 로그인 토큰이 있어야 처리한다.
+ *  - 비밀번호는 첫 로그인 때 솔트+SHA-256(반복) 값으로 바꿔 저장한다.
+ *  - 스프레드시트 자체에 접근 권한이 있는 사람은 시트를 직접 고칠 수 있고, 그 변경은 변경이력에 남지 않는다.
  */
 
 // ───────────────────────── 공통 상수 ─────────────────────────
 var SHEET = {
   BUDGET: '예산',
   EXPENSE: '지출',
-  HISTORY: '변경이력'
+  HISTORY: '변경이력',
+  ACCOUNT: '계정'
 };
 
 var HEADERS = {
   BUDGET: ['부서', '항목', '연간예산'],
   EXPENSE: ['ID', '일자', '부서', '항목', '금액', '내용', '작성자', '상태', '수정일시'],
-  HISTORY: ['일시', '작업', '대상ID', '이전값', '새값']
+  HISTORY: ['일시', '작업', '대상ID', '이전값', '새값', '작업자'],
+  ACCOUNT: ['아이디', '비밀번호', '이름', '권한', '사용']
+};
+
+var ROLE = { EDIT: '수정', VIEW: '열람' };
+var AUTH = {
+  SESSION_SEC: 21600,   // 로그인 유지 6시간 (CacheService 최대치)
+  MAX_FAIL: 5,          // 같은 아이디로 연속 실패 허용 횟수
+  LOCKOUT_SEC: 600,     // 초과 시 10분 잠금
+  HASH_ROUNDS: 300,     // 비밀번호 해시 반복 횟수
+  HASH_PREFIX: 'sha256$'
 };
 
 var STATUS = { NORMAL: '정상', DELETED: '삭제' };
@@ -132,9 +144,15 @@ function setupSheets() {
 function doPost(e) {
   try {
     var body = parseBody_(e);
+    if (body.action === 'login') return json_(apiLogin_(body.payload || {}));
+    if (body.action === 'logout') return json_(apiLogout_(body.token));
     var handler = ACTIONS[body.action];
     if (!handler) throw new UserError_('알 수 없는 요청입니다: ' + body.action);
-    return json_(handler(body.payload || {}));
+    var user = authenticate_(body.token);
+    if (WRITE_ACTIONS[body.action] && user.권한 !== ROLE.EDIT) {
+      throw new UserError_('수정 권한이 없습니다 (열람 전용 계정).');
+    }
+    return json_(handler(body.payload || {}, user));
   } catch (err) {
     return json_(errorResult_(err));
   }
@@ -154,7 +172,9 @@ var ACTIONS = {
   history: apiHistory_
 };
 
-var LIMIT = { CONTENT: 200, WRITER: 30, MAX_AMOUNT: 10000000000 }; // 금액 상한 100억(입력 실수 방지)
+var WRITE_ACTIONS = { create: true, update: true, delete: true };
+
+var LIMIT = { CONTENT: 200, MAX_AMOUNT: 10000000000 }; // 금액 상한 100억(입력 실수 방지)
 var LOCK_WAIT_MS = 30000; // 동시 10건 시험에서 10초는 부족(건당 약 1.1초)
 
 // ───────────────────────── 조회 API ─────────────────────────
@@ -224,7 +244,7 @@ function apiHistory_(p) {
   var rows = readRows_(SHEET.HISTORY, HEADERS.HISTORY).map(function (r) {
     return {
       일시: dateTimeText_(r.일시), 작업: str_(r.작업), 대상ID: str_(r.대상ID),
-      이전값: parseJsonCell_(r.이전값), 새값: parseJsonCell_(r.새값), _row: r._row
+      이전값: parseJsonCell_(r.이전값), 새값: parseJsonCell_(r.새값), 작업자: str_(r.작업자), _row: r._row
     };
   }).filter(function (h) { return !id || h.대상ID === id; });
 
@@ -240,12 +260,134 @@ function parseJsonCell_(v) {
   try { return JSON.parse(s); } catch (e) { return s; }
 }
 
+// ───────────────────────── 로그인 ─────────────────────────
+/**
+ * 로그인. payload: { id, pw } → { token, user:{아이디,이름,권한}, expiresIn }
+ * - 계정 시트에 없거나, 사용=N 이거나, 비밀번호가 틀리면 같은 문구로 거부(어느 쪽인지 알려 주지 않음)
+ * - 같은 아이디로 5번 연속 실패하면 10분 잠금
+ * - 비밀번호 칸이 아직 평문이면 로그인 성공 시 해시로 바꿔 저장
+ */
+function apiLogin_(p) {
+  var id = str_(p.id);
+  var pw = p.pw === null || p.pw === undefined ? '' : String(p.pw);
+  if (!id || !pw) throw new AuthError_('아이디와 비밀번호를 입력하세요.');
+
+  var cache = CacheService.getScriptCache();
+  var failKey = 'fail:' + id;
+  var fails = Number(cache.get(failKey) || 0);
+  if (fails >= AUTH.MAX_FAIL) {
+    throw new AuthError_('로그인 실패가 ' + AUTH.MAX_FAIL + '번 넘어 10분 동안 잠겼습니다. 잠시 후 다시 시도하세요.');
+  }
+
+  var acc = readAccounts_().filter(function (a) { return a.아이디 === id; })[0];
+  if (!acc || !acc.사용 || !checkPassword_(acc.비밀번호, pw)) {
+    cache.put(failKey, String(fails + 1), AUTH.LOCKOUT_SEC);
+    throw new AuthError_('아이디 또는 비밀번호가 올바르지 않습니다.');
+  }
+  cache.remove(failKey);
+
+  if (acc.비밀번호.indexOf(AUTH.HASH_PREFIX) !== 0) {
+    withLock_(function () {
+      sheet_(SHEET.ACCOUNT).getRange(acc._row, 2).setValue(makePasswordHash_(pw));
+    });
+  }
+
+  var token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  cache.put('tok:' + token, acc.아이디, AUTH.SESSION_SEC);
+  return { ok: true, data: { token: token, user: publicUser_(acc), expiresIn: AUTH.SESSION_SEC } };
+}
+
+function apiLogout_(token) {
+  var t = str_(token);
+  if (t) CacheService.getScriptCache().remove('tok:' + t);
+  return { ok: true, data: {} };
+}
+
+/** 토큰 확인 → 로그인한 사용자. 계정이 지워지거나 사용=N 이 되면 바로 막힌다 */
+function authenticate_(token) {
+  var t = str_(token);
+  if (!t) throw new AuthError_('로그인이 필요합니다.');
+  var cache = CacheService.getScriptCache();
+  var id = cache.get('tok:' + t);
+  if (!id) throw new AuthError_('로그인이 만료되었습니다. 다시 로그인하세요.');
+  var acc = readAccounts_().filter(function (a) { return a.아이디 === id; })[0];
+  if (!acc || !acc.사용) {
+    cache.remove('tok:' + t);
+    throw new AuthError_('사용할 수 없는 계정입니다.');
+  }
+  return publicUser_(acc);
+}
+
+function publicUser_(acc) {
+  return { 아이디: acc.아이디, 이름: acc.이름 || acc.아이디, 권한: acc.권한 };
+}
+
+/** 계정 목록. 권한 빈칸=수정, '열람'만 열람 전용. 사용 빈칸=Y, 'N'이면 사용 안 함 */
+function readAccounts_() {
+  ensureAccountSheet_();
+  return readRows_(SHEET.ACCOUNT, HEADERS.ACCOUNT).map(function (r) {
+    var use = str_(r.사용).toUpperCase();
+    return {
+      아이디: str_(r.아이디), 비밀번호: str_(r.비밀번호), 이름: str_(r.이름),
+      권한: str_(r.권한) === ROLE.VIEW ? ROLE.VIEW : ROLE.EDIT,
+      사용: !(use === 'N' || use === '아니오' || use === 'FALSE'),
+      _row: r._row
+    };
+  }).filter(function (a) { return a.아이디; });
+}
+
+/** '계정' 시트가 없으면 머리글·입력 안내와 함께 만든다 */
+function ensureAccountSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ss.getSheetByName(SHEET.ACCOUNT)) return;
+  var sh = ss.insertSheet(SHEET.ACCOUNT);
+  sh.getRange(1, 1, 1, HEADERS.ACCOUNT.length).setValues([HEADERS.ACCOUNT])
+    .setFontWeight('bold').setBackground('#eef3f8');
+  sh.setFrozenRows(1);
+  sh.getRange('A:B').setNumberFormat('@'); // 아이디·비밀번호가 숫자로 바뀌지 않게
+  sh.getRange('B1').setNote('비밀번호를 그대로 입력하세요. 첫 로그인 때 자동으로 암호화(sha256$...)됩니다.\n' +
+    '비밀번호를 바꾸려면 이 칸에 새 비밀번호를 다시 입력하면 됩니다.');
+  sh.getRange('D1').setNote('수정 = 조회·등록·수정·삭제 가능 / 열람 = 조회만 (빈칸이면 수정)');
+  sh.getRange('E1').setNote('Y = 사용 / N = 로그인 막기 (빈칸이면 Y)');
+  sh.getRange('D2:D').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList([ROLE.EDIT, ROLE.VIEW], true).setAllowInvalid(false).build());
+  sh.getRange('E2:E').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList(['Y', 'N'], true).setAllowInvalid(false).build());
+  sh.setColumnWidth(2, 260);
+}
+
+function checkPassword_(stored, pw) {
+  if (!stored) return false;
+  if (stored.indexOf(AUTH.HASH_PREFIX) === 0) {
+    var parts = stored.split('$'); // sha256$솔트$해시
+    return parts.length === 3 && hashPassword_(pw, parts[1]) === parts[2];
+  }
+  return stored === pw; // 아직 평문 (첫 로그인 전)
+}
+
+function makePasswordHash_(pw) {
+  var salt = Utilities.getUuid().replace(/-/g, '');
+  return AUTH.HASH_PREFIX + salt + '$' + hashPassword_(pw, salt);
+}
+
+function hashPassword_(pw, salt) {
+  var h = salt;
+  for (var i = 0; i < AUTH.HASH_ROUNDS; i++) {
+    h = toHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h + ':' + pw, Utilities.Charset.UTF_8));
+  }
+  return h;
+}
+
+function toHex_(bytes) {
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
 // ───────────────────────── 쓰기 API ─────────────────────────
 /**
- * 지출 등록. payload: { 일자, 부서, 항목, 금액, 내용, 작성자 }
+ * 지출 등록. payload: { 일자, 부서, 항목, 금액, 내용 } — 작성자는 로그인한 사람 이름
  * 검증 실패 → ok:false. 저장 후 해당 연도 (부서,항목) 집행액이 연간예산을 넘으면 warning.
  */
-function apiCreate_(p) {
+function apiCreate_(p, user) {
   return withLock_(function () {
     var budgets = readBudgets_();
     var v = validateExpense_(p, budgets);
@@ -254,13 +396,13 @@ function apiCreate_(p) {
 
     var row = {
       ID: makeId_(nextIdNumber_(expenses)),
-      일자: v.일자, 부서: v.부서, 항목: v.항목, 금액: v.금액, 내용: v.내용, 작성자: v.작성자,
+      일자: v.일자, 부서: v.부서, 항목: v.항목, 금액: v.금액, 내용: v.내용, 작성자: user.이름,
       상태: STATUS.NORMAL, 수정일시: nowText_()
     };
     var r = sh.getLastRow() + 1;
     sh.getRange(r, 1, 1, HEADERS.EXPENSE.length).setValues([toSheetRow_(row)]);
     sh.getRange(r, 5).setNumberFormat('#,##0');
-    writeHistory_('등록', row.ID, null, row);
+    writeHistory_('등록', row.ID, null, row, user);
     SpreadsheetApp.flush();
 
     var result = { ok: true, data: { id: row.ID, row: row } };
@@ -271,10 +413,10 @@ function apiCreate_(p) {
 }
 
 /**
- * 지출 수정. payload: { id, 일자, 부서, 항목, 금액, 내용, 작성자 }
- * ID·상태는 바꿀 수 없다. 삭제된 건은 수정 불가. 바뀐 값이 없으면 저장·이력 없이 unchanged.
+ * 지출 수정. payload: { id, 일자, 부서, 항목, 금액, 내용 }
+ * ID·상태·작성자(최초 등록자)는 바꿀 수 없다. 누가 고쳤는지는 변경이력의 작업자에 남는다. 삭제된 건은 수정 불가. 바뀐 값이 없으면 저장·이력 없이 unchanged.
  */
-function apiUpdate_(p) {
+function apiUpdate_(p, user) {
   return withLock_(function () {
     var budgets = readBudgets_();
     var expenses = readExpenses_();
@@ -282,18 +424,18 @@ function apiUpdate_(p) {
     if (before.상태 === STATUS.DELETED) throw new UserError_('삭제된 지출은 수정할 수 없습니다: ' + before.ID);
     var v = validateExpense_(p, budgets);
 
-    var changed = ['일자', '부서', '항목', '금액', '내용', '작성자'].some(function (k) {
+    var changed = ['일자', '부서', '항목', '금액', '내용'].some(function (k) {
       return before[k] !== v[k];
     });
     if (!changed) return { ok: true, data: { id: before.ID, unchanged: true, row: stripRow_(before) } };
 
     var after = {
-      ID: before.ID, 일자: v.일자, 부서: v.부서, 항목: v.항목, 금액: v.금액, 내용: v.내용, 작성자: v.작성자,
+      ID: before.ID, 일자: v.일자, 부서: v.부서, 항목: v.항목, 금액: v.금액, 내용: v.내용, 작성자: before.작성자,
       상태: before.상태, 수정일시: nowText_()
     };
     sheet_(SHEET.EXPENSE).getRange(before._row, 1, 1, HEADERS.EXPENSE.length)
       .setValues([toSheetRow_(after)]);
-    writeHistory_('수정', after.ID, before, after);
+    writeHistory_('수정', after.ID, before, after, user);
     SpreadsheetApp.flush();
 
     var result = { ok: true, data: { id: after.ID, row: after } };
@@ -308,7 +450,7 @@ function apiUpdate_(p) {
  * 지출 삭제 (소프트 삭제). payload: { id }
  * 행을 지우지 않고 상태만 '삭제' 로, 수정일시 갱신. 이미 삭제된 건은 거부.
  */
-function apiDelete_(p) {
+function apiDelete_(p, user) {
   return withLock_(function () {
     var before = findExpense_(readExpenses_(), p.id);
     if (before.상태 === STATUS.DELETED) throw new UserError_('이미 삭제된 지출입니다: ' + before.ID);
@@ -318,7 +460,7 @@ function apiDelete_(p) {
     after.수정일시 = nowText_();
     var col = HEADERS.EXPENSE.indexOf('상태') + 1; // 상태·수정일시는 나란히 있음
     sheet_(SHEET.EXPENSE).getRange(before._row, col, 1, 2).setValues([[after.상태, after.수정일시]]);
-    writeHistory_('삭제', after.ID, before, after);
+    writeHistory_('삭제', after.ID, before, after, user);
     SpreadsheetApp.flush();
     return { ok: true, data: { id: after.ID } };
   });
@@ -341,7 +483,6 @@ function validateExpense_(p, budgets) {
   var 부서 = str_(p.부서);
   var 항목 = str_(p.항목);
   var 내용 = str_(p.내용);
-  var 작성자 = str_(p.작성자);
   var 금액 = typeof p.금액 === 'number' ? p.금액 : Number(str_(p.금액).replace(/,/g, ''));
 
   if (!일자) errors.push('일자를 입력하세요.');
@@ -359,12 +500,10 @@ function validateExpense_(p, budgets) {
   else if (금액 <= 0) errors.push('금액은 0보다 커야 합니다.');
   else if (금액 > LIMIT.MAX_AMOUNT) errors.push('금액이 너무 큽니다(100억 원 이하).');
 
-  if (!작성자) errors.push('작성자를 입력하세요.');
-  if (작성자.length > LIMIT.WRITER) errors.push('작성자는 ' + LIMIT.WRITER + '자 이하로 입력하세요.');
   if (내용.length > LIMIT.CONTENT) errors.push('내용은 ' + LIMIT.CONTENT + '자 이하로 입력하세요.');
 
   if (errors.length) throw new UserError_(errors.join(' '));
-  return { 일자: 일자, 부서: 부서, 항목: 항목, 금액: 금액, 내용: 내용, 작성자: 작성자 };
+  return { 일자: 일자, 부서: 부서, 항목: 항목, 금액: 금액, 내용: 내용 };
 }
 
 /** row 가 속한 연도의 (부서,항목) 정상 지출 합계가 연간예산을 넘으면 경고 문구 */
@@ -422,12 +561,17 @@ function safeCell_(v) {
   return v;
 }
 
-function writeHistory_(action, id, before, after) {
+function writeHistory_(action, id, before, after, user) {
   var sh = sheet_(SHEET.HISTORY);
+  var col = HEADERS.HISTORY.length;
+  if (sh.getRange(1, col).getValue() !== HEADERS.HISTORY[col - 1]) { // 로그인 도입 전 시트 호환
+    sh.getRange(1, col).setValue(HEADERS.HISTORY[col - 1]).setFontWeight('bold').setBackground('#eef3f8');
+  }
   sh.appendRow([
     nowText_(), action, id,
     before ? JSON.stringify(stripRow_(before)) : '',
-    after ? JSON.stringify(stripRow_(after)) : ''
+    after ? JSON.stringify(stripRow_(after)) : '',
+    user ? user.이름 + ' (' + user.아이디 + ')' : ''
   ].map(safeCell_));
 }
 
@@ -479,8 +623,19 @@ function UserError_(message) {
   this.isUser = true;
 }
 
+/** 로그인 관련 오류. 화면은 code:'AUTH' 를 받으면 로그인 화면으로 돌아간다 */
+function AuthError_(message) {
+  this.message = message;
+  this.isUser = true;
+  this.code = 'AUTH';
+}
+
 function errorResult_(err) {
-  if (err && err.isUser) return { ok: false, error: err.message };
+  if (err && err.isUser) {
+    var r = { ok: false, error: err.message };
+    if (err.code) r.code = err.code;
+    return r;
+  }
   console.error(err && err.stack ? err.stack : err);
   return { ok: false, error: '서버 오류: ' + (err && err.message ? err.message : String(err)) };
 }

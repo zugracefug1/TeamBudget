@@ -15,6 +15,15 @@
     header { background: var(--card); border-bottom: 1px solid var(--line); padding: 16px 24px;
              display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
     header h1 { font-size: 20px; margin: 0; }
+    .spacer { flex: 1; }
+    #user-info { color: var(--muted); font-size: 13px; }
+    .login-wrap { display: flex; justify-content: center; padding: 60px 16px; }
+    .login-card { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 12px; }
+    .login-card label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    .login-card input { width: 100%; }
+    .login-help { margin: 0; color: var(--muted); font-size: 13px; }
+    body.readonly #form-card, body.readonly .col-act { display: none; }
+    [hidden] { display: none !important; }
     .badge { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #fff4d6; color: #8a5a00; }
     main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 48px; }
     .notice { background: #fff8e6; border: 1px solid #f3d58a; border-radius: 8px; padding: 10px 14px;
@@ -73,12 +82,27 @@
   <header>
     <h1>팀 예산관리</h1>
     <span class="badge">가상 데이터</span>
+    <span class="spacer"></span>
+    <span id="user-info" hidden></span>
+    <button type="button" id="btn-logout" class="small" hidden>로그아웃</button>
   </header>
 
-  <main>
+  <!-- 로그인 화면 -->
+  <section id="login-view" class="login-wrap" hidden>
+    <form id="login-form" class="card login-card" novalidate>
+      <h2>로그인</h2>
+      <p class="login-help">관리자가 '계정' 시트에 등록한 아이디로 로그인하세요.</p>
+      <div id="login-msg" class="msg"></div>
+      <label>아이디 <input type="text" id="l-id" autocomplete="username" required></label>
+      <label>비밀번호 <input type="password" id="l-pw" autocomplete="current-password" required></label>
+      <button type="submit" id="btn-login" class="primary">로그인</button>
+    </form>
+  </section>
+
+  <main id="app-view" hidden>
     <div class="notice">
-      ⚠️ 이 페이지는 로그인이 없어 <b>주소를 아는 누구나 읽고 쓸 수 있습니다.</b>
-      실제 예산·개인정보를 입력하지 마세요. (가상 데이터 전용)
+      ⚠️ 실습용 페이지입니다. <b>가상 데이터만</b> 입력하세요.
+      로그인 확인은 서버에서 하지만, 스프레드시트를 직접 고친 내용은 변경이력에 남지 않습니다.
     </div>
 
     <div id="msg" class="msg"></div>
@@ -124,7 +148,6 @@
         <label>항목 <select id="e-item" required><option value="">선택</option></select></label>
         <label>금액(원) <input type="number" id="e-amount" min="1" step="1" inputmode="numeric" required></label>
         <label class="grow">내용 <input type="text" id="e-content" maxlength="200" placeholder="지출 설명"></label>
-        <label>작성자 <input type="text" id="e-writer" maxlength="30" required></label>
         <div class="btns">
           <button type="submit" id="btn-save" class="primary">등록</button>
           <button type="button" id="btn-clear">지우기</button>
@@ -140,7 +163,7 @@
         <table>
           <thead>
             <tr><th>ID</th><th>일자</th><th>부서</th><th>항목</th><th class="num">금액</th>
-                <th>내용</th><th>작성자</th><th>수정일시</th><th>관리</th></tr>
+                <th>내용</th><th>작성자</th><th>수정일시</th><th class="col-act">관리</th></tr>
           </thead>
           <tbody id="expense-body"><tr><td colspan="9" class="empty">불러오는 중…</td></tr></tbody>
         </table>
@@ -155,8 +178,8 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>일시</th><th>작업</th><th>대상ID</th><th>변경 내용</th></tr></thead>
-          <tbody id="history-body"><tr><td colspan="4" class="empty">불러오는 중…</td></tr></tbody>
+          <thead><tr><th>일시</th><th>작업</th><th>대상ID</th><th>작업자</th><th>변경 내용</th></tr></thead>
+          <tbody id="history-body"><tr><td colspan="5" class="empty">불러오는 중…</td></tr></tbody>
         </table>
       </div>
     </section>

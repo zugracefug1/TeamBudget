@@ -1,5 +1,9 @@
-// 웹앱 API 자동 시험 — 실행: node tests/api-test.mjs
-// 주소는 config.js 에서 읽는다. 쿠키·로그인 없이(익명으로) 요청한다.
+// 웹앱 API 자동 시험
+// 실행: TEST_ID=아이디 TEST_PW=비밀번호 node tests/api-test.mjs
+//       (선택) TEST_VIEW_ID / TEST_VIEW_PW = '열람' 권한 계정
+// 계정 정보는 환경변수로만 받는다 — 파일에 적지 않는다.
+// 계정이 없으면 '로그인 없이는 거부되는지'만 시험한다.
+// 시험으로 만든 지출은 끝에 자동으로 삭제(상태=삭제) 처리한다.
 import { readFileSync } from 'node:fs';
 
 const cfg = readFileSync(new URL('../config.js', import.meta.url), 'utf8');
@@ -11,19 +15,59 @@ function check(name, cond, detail = '') {
   else { fail++; console.log('  ✘', name, detail); }
 }
 
-async function call(action, payload, rawBody) {
+let TOKEN = '';
+const created = [];
+async function call(action, payload, rawBody, token = TOKEN) {
   const res = await fetch(URL_, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: rawBody ?? JSON.stringify({ action, payload }),
+    body: rawBody ?? JSON.stringify({ action, token, payload }),
     redirect: 'follow'
   });
   const text = await res.text();
-  try { return JSON.parse(text); }
+  let r;
+  try { r = JSON.parse(text); }
   catch { throw new Error(`JSON 아님 (HTTP ${res.status}): ${text.slice(0, 200)}`); }
+  if (action === 'create' && r.ok) created.push(r.data.id);
+  return r;
 }
 
 const sum = (arr, f) => arr.reduce((a, x) => a + f(x), 0);
+
+// ── 10단계: 로그인 ──
+console.log('[로그인 없이 거부]');
+for (const a of ['meta', 'list', 'history', 'create', 'update', 'delete']) {
+  const r = await call(a, {}, undefined, '');
+  check(`${a} 토큰 없음 → AUTH`, r.ok === false && r.code === 'AUTH', JSON.stringify(r));
+}
+const fake = await call('list', {}, undefined, 'x'.repeat(64));
+check('가짜 토큰 → AUTH', fake.ok === false && fake.code === 'AUTH');
+const noPw = await call('login', { id: 'nobody' });
+check('비밀번호 없이 로그인 → 거부', noPw.ok === false);
+
+console.log('[무차별 대입 잠금 (없는 아이디로 시험)]');
+const ghost = 'ghost-' + Date.now();
+for (let i = 0; i < 5; i++) await call('login', { id: ghost, pw: 'wrong' + i });
+const locked = await call('login', { id: ghost, pw: 'wrong' });
+check('5번 실패 후 잠금 안내', locked.ok === false && locked.error.includes('잠겼'), JSON.stringify(locked));
+
+const { TEST_ID, TEST_PW, TEST_VIEW_ID, TEST_VIEW_PW } = process.env;
+if (!TEST_ID || !TEST_PW) {
+  console.log('\n※ TEST_ID / TEST_PW 가 없어 로그인 이후 시험은 건너뜀');
+  console.log(`\n결과: 통과 ${pass} / 실패 ${fail}`);
+  process.exit(fail ? 1 : 0);
+}
+
+console.log('[로그인]');
+const wrong = await call('login', { id: TEST_ID, pw: TEST_PW + '#틀림' });
+check('틀린 비밀번호 → 거부(같은 문구)', wrong.ok === false && wrong.error.includes('올바르지 않'));
+const login = await call('login', { id: TEST_ID, pw: TEST_PW });
+check('로그인 성공 + 토큰', login.ok && typeof login.data.token === 'string' && login.data.token.length >= 32, JSON.stringify(login));
+const me = login.data?.user;
+check('수정 권한 계정', me?.권한 === '수정', JSON.stringify(me));
+TOKEN = login.data?.token || '';
+const login2 = await call('login', { id: TEST_ID, pw: TEST_PW });
+check('해시로 바뀐 뒤에도 같은 비밀번호로 로그인', login2.ok === true);
 
 // ── 2단계: 조회 API ──
 console.log('[meta]');
@@ -84,7 +128,7 @@ check('ID = 기존 최대 + 1 이상', c1.ok && Number(c1.data.id.slice(2)) > ma
 const after = (await call('list', {})).data.expenses;
 const saved = after.find(x => x.ID === c1.data?.id);
 check('목록에 반영(정상 상태·값 일치)', saved && saved.상태 === '정상' && saved.금액 === 10000 &&
-  saved.일자 === '2026-12-01' && saved.작성자 === '시험봇', JSON.stringify(saved));
+  saved.일자 === '2026-12-01' && saved.작성자 === me.이름, JSON.stringify(saved));
 check('정상 건수 +1', after.length === before.length + 1);
 
 console.log('[create 검증 거부]');
@@ -98,7 +142,6 @@ const bads = [
   ['미등록 항목', { 항목: '간식비' }],
   ['없는 날짜', { 일자: '2026-02-30' }],
   ['날짜 형식', { 일자: '2026/03/01' }],
-  ['작성자 없음', { 작성자: '  ' }],
   ['내용 200자 초과', { 내용: 'x'.repeat(201) }]
 ];
 for (const [name, patch] of bads) {
@@ -114,9 +157,10 @@ const over = await call('create', { ...base, 부서: '관리팀', 항목: '출�
 check('저장됨 + warning', over.ok && typeof over.warning === 'string' && over.warning.includes('예산 초과'), JSON.stringify(over));
 
 console.log('[create 수식 주입 방지]');
-const fx = await call('create', { ...base, 내용: '=1+1', 작성자: '@시험봇' });
+const fx = await call('create', { ...base, 내용: '=1+1' });
 const fxRow = fx.ok && (await call('list', {})).data.expenses.find(x => x.ID === fx.data.id);
-check('수식이 계산되지 않고 글자 그대로 저장', fxRow && fxRow.내용 === '=1+1' && fxRow.작성자 === '@시험봇', JSON.stringify(fxRow));
+check('수식이 계산되지 않고 글자 그대로 저장', fxRow && fxRow.내용 === '=1+1', JSON.stringify(fxRow));
+check('작성자 = 로그인한 사람(입력값 무시)', fxRow && fxRow.작성자 === me.이름);
 
 // ── 5단계: 수정 ──
 const listNow = async () => (await call('list', {})).data.expenses;
@@ -131,12 +175,12 @@ const u1 = await call('update', { id: u0.data.id, ...base, 금액: 25000, 내용
 check('ok', u1.ok && u1.data.id === u0.data.id && !u1.data.unchanged, JSON.stringify(u1));
 const ed = await findRow(u0.data.id);
 check('값 반영(금액·내용·일자)', ed && ed.금액 === 25000 && ed.내용 === '[자동시험] 수정됨' && ed.일자 === '2026-12-02', JSON.stringify(ed));
-check('ID·상태 유지', ed && ed.ID === orig.ID && ed.상태 === '정상');
+check('ID·상태·작성자 유지', ed && ed.ID === orig.ID && ed.상태 === '정상' && ed.작성자 === orig.작성자);
 check('수정일시 갱신(이전 이상)', ed && ed.수정일시 >= orig.수정일시);
 check('건수 변화 없음(새 행 안 생김)', (await listNow()).length === cntBeforeUpdate);
 
 console.log('[update 변경 없음]');
-const same = await call('update', { id: ed.ID, 일자: ed.일자, 부서: ed.부서, 항목: ed.항목, 금액: ed.금액, 내용: ed.내용, 작성자: ed.작성자 });
+const same = await call('update', { id: ed.ID, 일자: ed.일자, 부서: ed.부서, 항목: ed.항목, 금액: ed.금액, 내용: ed.내용 });
 check('unchanged 응답', same.ok && same.data.unchanged === true, JSON.stringify(same));
 
 console.log('[update 거부]');
@@ -198,6 +242,7 @@ check('등록: 이전값 없음, 새값 일치', hNew.이전값 === null && hNew
 check('수정: 금액 3000 → 4000', hUpd.이전값.금액 === 3000 && hUpd.새값.금액 === 4000);
 check('삭제: 상태 정상 → 삭제', hDel.이전값.상태 === '정상' && hDel.새값.상태 === '삭제' && hDel.새값.금액 === 4000);
 check('일시 형식', hr.rows.every(h => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(h.일시)));
+check('작업자 = 로그인한 사람', hr.rows.every(h => h.작업자 === `${me.이름} (${me.아이디})`), hr.rows.map(h => h.작업자).join());
 
 console.log('[history 기록 안 되는 경우]');
 const totalBefore = (await hist({ limit: 1 })).total;
@@ -206,7 +251,7 @@ await call('delete', { id: h0.data.id });                          // 이미 삭
 const hu = await call('create', { ...base, 내용: '[자동시험] 변경없음 대상' });
 const totalMid = (await hist({ limit: 1 })).total;
 const hx = (await listNow()).find(x => x.ID === hu.data.id);
-await call('update', { id: hx.ID, 일자: hx.일자, 부서: hx.부서, 항목: hx.항목, 금액: hx.금액, 내용: hx.내용, 작성자: hx.작성자 });
+await call('update', { id: hx.ID, 일자: hx.일자, 부서: hx.부서, 항목: hx.항목, 금액: hx.금액, 내용: hx.내용 });
 const totalAfter = (await hist({ limit: 1 })).total;
 check('거부된 요청은 이력 없음 (등록 1건만 +1)', totalMid === totalBefore + 1, `${totalBefore} → ${totalMid}`);
 check('변경 없는 수정은 이력 없음', totalAfter === totalMid);
@@ -241,6 +286,34 @@ check('정상 건수 = 이전 + 성공 수', afterCon.length === cntBeforeCon + 
 const amounts = afterCon.filter(x => okIds.includes(x.ID)).map(x => x.금액).sort();
 check('각 건 금액이 섞이지 않음', new Set(amounts).size === okIds.length);
 check('이력도 성공 수만큼 추가', (await hist({ limit: 1 })).total === histBeforeCon + okIds.length);
+
+// ── 10단계: 열람 권한 · 로그아웃 ──
+if (TEST_VIEW_ID && TEST_VIEW_PW) {
+  console.log('[열람 전용 계정]');
+  const v = await call('login', { id: TEST_VIEW_ID, pw: TEST_VIEW_PW });
+  check('로그인 + 권한=열람', v.ok && v.data.user.권한 === '열람', JSON.stringify(v));
+  const vt = v.data?.token;
+  check('조회 가능', (await call('list', {}, undefined, vt)).ok === true);
+  const vc = await call('create', base, undefined, vt);
+  check('등록 거부', vc.ok === false && vc.error.includes('권한'), JSON.stringify(vc));
+  const vd = await call('delete', { id: 'E-0001' }, undefined, vt);
+  check('삭제 거부', vd.ok === false && vd.error.includes('권한'));
+} else {
+  console.log('※ TEST_VIEW_ID / TEST_VIEW_PW 없음 → 열람 권한 시험 건너뜀');
+}
+
+console.log('[시험 데이터 정리]');
+let cleaned = 0;
+for (const id of created) {
+  const r = await call('delete', { id });
+  if (r.ok || (r.error || '').includes('이미 삭제')) cleaned++;
+}
+check(`이번 실행에서 만든 ${created.length}건 모두 삭제 처리`, cleaned === created.length);
+
+console.log('[로그아웃]');
+await call('logout', {});
+const after_ = await call('list', {});
+check('로그아웃한 토큰 → AUTH', after_.ok === false && after_.code === 'AUTH');
 
 console.log(`\n결과: 통과 ${pass} / 실패 ${fail}`);
 process.exit(fail ? 1 : 0);
