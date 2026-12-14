@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>팀 예산관리</title>
+  <style>
+    :root {
+      --bg: #f5f7fa; --card: #fff; --line: #e3e8ef; --text: #1f2937; --muted: #6b7280;
+      --primary: #2f6fde; --ok: #2e9e5b; --warn: #d98e04; --over: #d93b3b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+           background: var(--bg); color: var(--text); font-size: 14px; }
+    header { background: var(--card); border-bottom: 1px solid var(--line); padding: 16px 24px;
+             display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    header h1 { font-size: 20px; margin: 0; }
+    .badge { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #fff4d6; color: #8a5a00; }
+    main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 48px; }
+    .notice { background: #fff8e6; border: 1px solid #f3d58a; border-radius: 8px; padding: 10px 14px;
+              color: #6b4e00; font-size: 13px; margin-bottom: 16px; line-height: 1.5; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+    .card h2 { font-size: 16px; margin: 0 0 12px; display: flex; align-items: baseline; gap: 8px; }
+    .card h2 small { font-weight: normal; color: var(--muted); font-size: 12px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    select, input { font: inherit; padding: 6px 8px; border: 1px solid #cfd6e0; border-radius: 6px; background: #fff; min-width: 130px; }
+    button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid #cfd6e0; background: #fff; cursor: pointer; }
+    button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    button:disabled { opacity: .6; cursor: default; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+    .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+    .kpi .label { color: var(--muted); font-size: 12px; }
+    .kpi .value { font-size: 22px; font-weight: bold; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+    th { font-size: 12px; color: var(--muted); font-weight: normal; background: #fafbfc; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    td.wrap { white-space: normal; min-width: 160px; }
+    tr.over td { color: var(--over); font-weight: bold; }
+    tr.over { background: #fff1f1; }
+    .bar { width: 120px; height: 8px; background: #edf0f4; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 8px; }
+    .bar > span { display: block; height: 100%; background: var(--ok); }
+    .bar > span.warn { background: var(--warn); }
+    .bar > span.over { background: var(--over); }
+    .msg { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; display: none; }
+    .msg.show { display: block; }
+    .msg.error { background: #fdecec; color: #9b1c1c; border: 1px solid #f5b5b5; }
+    .msg.info { background: #eaf2ff; color: #1d4ea8; border: 1px solid #bcd3fb; }
+    .msg.ok { background: #e9f7ef; color: #1b6b3a; border: 1px solid #b4e0c5; }
+    .msg.warn { background: #fff4d6; color: #7a4b00; border: 1px solid #f0c96a; font-weight: bold; }
+    .btns { display: flex; gap: 8px; }
+    button.small { padding: 3px 10px; font-size: 12px; }
+    button.danger { color: var(--over); border-color: #f0b4b4; }
+    button.danger:hover { background: #fdecec; }
+    .act { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+    .act.등록 { background: #e9f7ef; color: #1b6b3a; }
+    .act.수정 { background: #eaf2ff; color: #1d4ea8; }
+    .act.삭제 { background: #fdecec; color: #9b1c1c; }
+    a.idlink { color: var(--primary); cursor: pointer; text-decoration: underline; }
+    .chg b { font-weight: normal; color: var(--muted); }
+    #form-card.editing { border-color: var(--primary); box-shadow: 0 0 0 2px #d6e4fb; }
+    tr.editing td { background: #eaf2ff; }
+    .filters label.grow { flex: 1 1 220px; }
+    .filters label.grow input { width: 100%; }
+    input:invalid.touched, select:invalid.touched { border-color: var(--over); }
+    .empty { color: var(--muted); text-align: center; padding: 20px; }
+    @media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, 1fr); } main { padding: 16px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>팀 예산관리</h1>
+    <span class="badge">가상 데이터</span>
+  </header>
+
+  <main>
+    <div class="notice">
+      ⚠️ 이 페이지는 로그인이 없어 <b>주소를 아는 누구나 읽고 쓸 수 있습니다.</b>
+      실제 예산·개인정보를 입력하지 마세요. (가상 데이터 전용)
+    </div>
+
+    <div id="msg" class="msg"></div>
+
+    <section class="card">
+      <h2>조회 조건</h2>
+      <div class="filters">
+        <label>부서 <select id="f-dept"><option value="">전체</option></select></label>
+        <label>항목 <select id="f-item"><option value="">전체</option></select></label>
+        <label>시작일 <input type="date" id="f-from"></label>
+        <label>종료일 <input type="date" id="f-to"></label>
+        <button id="btn-search" class="primary">조회</button>
+        <button id="btn-reset">초기화</button>
+      </div>
+    </section>
+
+    <section class="kpis">
+      <div class="kpi"><div class="label">연간예산</div><div class="value" id="k-budget">-</div></div>
+      <div class="kpi"><div class="label">집행액</div><div class="value" id="k-spent">-</div></div>
+      <div class="kpi"><div class="label">잔액</div><div class="value" id="k-left">-</div></div>
+      <div class="kpi"><div class="label">집행률</div><div class="value" id="k-rate">-</div></div>
+    </section>
+
+    <section class="card">
+      <h2>항목별 예산 대비 집행률 <small>기간 조건은 집행액에만 적용 · 100% 초과는 빨간색</small></h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>부서</th><th>항목</th><th class="num">연간예산</th><th class="num">집행액</th>
+                <th class="num">잔액</th><th>집행률</th></tr>
+          </thead>
+          <tbody id="summary-body"><tr><td colspan="6" class="empty">불러오는 중…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="form-card">
+      <h2 id="form-title">지출 등록</h2>
+      <div id="form-msg" class="msg"></div>
+      <form id="expense-form" class="filters" novalidate>
+        <label>일자 <input type="date" id="e-date" required></label>
+        <label>부서 <select id="e-dept" required><option value="">선택</option></select></label>
+        <label>항목 <select id="e-item" required><option value="">선택</option></select></label>
+        <label>금액(원) <input type="number" id="e-amount" min="1" step="1" inputmode="numeric" required></label>
+        <label class="grow">내용 <input type="text" id="e-content" maxlength="200" placeholder="지출 설명"></label>
+        <label>작성자 <input type="text" id="e-writer" maxlength="30" required></label>
+        <div class="btns">
+          <button type="submit" id="btn-save" class="primary">등록</button>
+          <button type="button" id="btn-clear">지우기</button>
+          <button type="button" id="btn-cancel" hidden>수정 취소</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>지출 목록 <small id="expense-count"></small></h2>
+      <div id="list-msg" class="msg"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>일자</th><th>부서</th><th>항목</th><th class="num">금액</th>
+                <th>내용</th><th>작성자</th><th>수정일시</th><th>관리</th></tr>
+          </thead>
+          <tbody id="expense-body"><tr><td colspan="9" class="empty">불러오는 중…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="card">
+      <h2>변경이력 <small id="history-count"></small></h2>
+      <div class="filters" style="margin-bottom:12px">
+        <label>대상 ID <input type="text" id="h-id" placeholder="예: E-0031 (비우면 전체)"></label>
+        <button type="button" id="btn-history">이력 조회</button>
+        <button type="button" id="btn-history-all">전체 보기</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>일시</th><th>작업</th><th>대상ID</th><th>변경 내용</th></tr></thead>
+          <tbody id="history-body"><tr><td colspan="4" class="empty">불러오는 중…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
