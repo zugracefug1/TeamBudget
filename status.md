@@ -55,3 +55,4 @@
 - 2026-12-14: 9단계 — README 작성, TeamBudget 폴더 git init(main)·첫 커밋(.clasp.json 제외, 비밀값 검사 통과). gh auth login --web 2회 미완료.
 - 2026-12-14: 9단계 — 사용자가 웹에서 저장소 생성, git push(main). Pages 소스가 /(root) 로 설정돼 README 가 보여 루트 index.html(→docs/) 추가·푸시. 공개 주소에서 실데이터 표시 확인. 정리 누락된 수식주입 시험 5건 추가 소프트 삭제 → 정상 30건.
 - 2026-12-14: 사용자 요청으로 docs/index.html·app.js·config.js 를 저장소 루트로 이동(이동용 index.html 대체), docs/ 폴더 제거. 문서·시험 경로 수정.
+- 2026-12-14: 루트 이동 후 사용자 브라우저가 예전 루트(→docs/)를 캐시(max-age=600)해 404 → docs/index.html 을 루트(?v=2)로 이동하는 페이지로 복구. 헤드리스로 docs/→루트 화면 데이터 표시 확인.
