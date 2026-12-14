@@ -25,6 +25,8 @@
 
 | 11 | 지브리 톤 디자인 + 경영 분석 | 완료 | 2026-12-14 | 화면 확인 |
 
+| 12 | 담당 부서 알림 메일 | 완료(실발송 시험 대기) | 2026-12-14 | 권한 승인 ✔ 이메일 입력 ✔ |
+
 상태 값: 대기 / 진행중 / 사용자 확인 대기 / 완료
 
 ## 확인이 필요한 결정
@@ -35,7 +37,7 @@
 ## 기록할 값 (비밀 아님)
 - 스프레드시트 주소: https://drive.google.com/open?id=1RQ_hZxIToY83srl2-rbQiqcgwyXjv_8OoNRL4xBwjt4
 - Apps Script 편집기: https://script.google.com/d/1p8H0O1ABMMrSBP05tiwhi511Vok4yzp6kqORPlER_yr5k1dMXnDUQ31Z/edit
-- Apps Script 배포 ID: AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A (현재 @9)
+- Apps Script 배포 ID: AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A (현재 @10)
 - 웹앱 주소: https://script.google.com/macros/s/AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A/exec (루트 config.js 에도 기록)
 - GitHub 저장소: https://github.com/zugracefug1/TeamBudget
 - GitHub Pages 주소: https://zugracefug1.github.io/TeamBudget/ (Pages 소스: main /(root))
@@ -63,3 +65,5 @@
 - 2026-12-14: 10단계(추가 요청) — 계정 시트·login/logout·토큰(CacheService 6h)·권한 수정/열람·5회 실패 10분 잠금·비밀번호 솔트+SHA-256×300 해시(첫 로그인 때 변환)·작성자 자동·변경이력 작업자 열. 화면 로그인 창/로그아웃/열람 전용. 시험 스크립트: 환경변수 계정, 만든 데이터 자동 정리. @9 배포, 계정 없이 가능한 시험 9/9.
 - 2026-12-14: 10단계 시험 — test 계정 처음엔 권한=열람이라 쓰기 거부 확인(데이터 생성 없음), 사용자가 수정으로 변경 후 전체 95/95 통과, 동시 10건 10/10.
 - 2026-12-14: 11단계(추가 요청) — 하늘·구름·언덕·종이 톤 디자인(Gowun Dodum), 탭(경영 분석/관리/이력). analysis.js: 연말 예상(집행÷경과율), 상태(초과/초과 예상/주의/양호/집행 부진), 소진 예상일, 이상 지출(항목 중앙값 5배·100만 이상), 재배분 여력, 자동 요약, SVG 차트 3종(툴팁), 인쇄. 차트 팔레트 dataviz 검증기 통과(#3f7fc0,#d0703f,#9a6fb8,#4f9a5a). 실데이터 하네스 스크린샷으로 확인.
+- 2026-12-14: 12단계(추가 요청) — 담당자·발송이력 시트, notifyPreview/notify(서버 작성 본문, 시트 주소만, 수정 권한, 10분 제한, 일일 한도), 분석 탭 알림 카드. send_mail 권한 추가로 push 만 하고 배포 보류(사용자 승인 전 배포 시 웹앱 중단 위험).
+- 2026-12-14: 12단계 — 사용자 setupContacts 실행·메일 권한 승인·담당자 이메일 입력. HEAD=로컬 확인 후 @10 배포. 사용자가 E-0002·E-0008 원래 값으로 되돌림 → 품질팀 문제 없음, 관리팀만 문제. 알림 시험을 데이터 기반으로 수정, 전체 106/106. 실제 발송은 사용자 허락 대기.

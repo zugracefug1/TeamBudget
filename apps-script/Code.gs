@@ -13,14 +13,25 @@ var SHEET = {
   BUDGET: '예산',
   EXPENSE: '지출',
   HISTORY: '변경이력',
-  ACCOUNT: '계정'
+  ACCOUNT: '계정',
+  CONTACT: '담당자',
+  MAILLOG: '발송이력'
 };
 
 var HEADERS = {
   BUDGET: ['부서', '항목', '연간예산'],
   EXPENSE: ['ID', '일자', '부서', '항목', '금액', '내용', '작성자', '상태', '수정일시'],
   HISTORY: ['일시', '작업', '대상ID', '이전값', '새값', '작업자'],
-  ACCOUNT: ['아이디', '비밀번호', '이름', '권한', '사용']
+  ACCOUNT: ['아이디', '비밀번호', '이름', '권한', '사용'],
+  CONTACT: ['부서', '담당자', '이메일', '참조(CC)', '사용'],
+  MAILLOG: ['일시', '부서', '받는사람', '참조', '제목', '보낸사람', '결과']
+};
+
+var MAIL = {
+  APP_URL: 'https://zugracefug1.github.io/TeamBudget/', // 메일 본문의 바로가기 (공개 주소)
+  SAME_DEPT_GAP_SEC: 600,     // 같은 부서로 10분 안에 다시 보내지 않음
+  MEMO_MAX: 500,
+  ANOMALY_MULTIPLE: 5, ANOMALY_MIN: 1000000
 };
 
 var ROLE = { EDIT: '수정', VIEW: '열람' };
@@ -169,10 +180,12 @@ var ACTIONS = {
   create: apiCreate_,
   update: apiUpdate_,
   delete: apiDelete_,
-  history: apiHistory_
+  history: apiHistory_,
+  notifyPreview: apiNotifyPreview_,
+  notify: apiNotify_
 };
 
-var WRITE_ACTIONS = { create: true, update: true, delete: true };
+var WRITE_ACTIONS = { create: true, update: true, delete: true, notify: true };
 
 var LIMIT = { CONTENT: 200, MAX_AMOUNT: 10000000000 }; // 금액 상한 100억(입력 실수 방지)
 var LOCK_WAIT_MS = 30000; // 동시 10건 시험에서 10초는 부족(건당 약 1.1초)
@@ -258,6 +271,221 @@ function parseJsonCell_(v) {
   var s = str_(v);
   if (!s) return null;
   try { return JSON.parse(s); } catch (e) { return s; }
+}
+
+// ───────────────────────── 담당자 알림 메일 ─────────────────────────
+/**
+ * 편집기에서 직접 1회 실행: '담당자'·'발송이력' 시트를 만들고 메일 발송 권한을 승인받는다.
+ * (메일 권한은 사람이 편집기에서 승인해야 해서 웹앱만으로는 켤 수 없다)
+ */
+function setupContacts() {
+  ensureContactSheet_();
+  ensureSheet_(SHEET.MAILLOG, HEADERS.MAILLOG);
+  Logger.log('담당자 시트 준비 완료. 오늘 남은 메일 발송 가능 수: %s', MailApp.getRemainingDailyQuota());
+}
+
+/** 미리보기: 보내지 않고 받는 사람·제목·본문만 돌려준다 */
+function apiNotifyPreview_(p, user) {
+  var m = buildDeptMail_(str_(p.dept), p.memo, user);
+  return { ok: true, data: {
+    dept: m.dept, to: m.to, cc: m.cc, subject: m.subject, body: m.body,
+    hasIssue: m.report.hasIssue, issueCount: m.report.issueCount,
+    contactProblem: m.contactProblem, quota: safeQuota_()
+  } };
+}
+
+/** 발송: 담당자 시트의 주소로만, 서버가 만든 내용으로만 보낸다 */
+function apiNotify_(p, user) {
+  var m = buildDeptMail_(str_(p.dept), p.memo, user);
+  if (m.contactProblem) throw new UserError_(m.contactProblem);
+  if (!m.report.hasIssue) throw new UserError_(m.dept + '에는 지금 알릴 문제가 없습니다.');
+  var cache = CacheService.getScriptCache();
+  var key = 'mail:' + m.dept;
+  if (cache.get(key)) throw new UserError_(m.dept + ' 담당자에게 10분 안에 이미 보냈습니다. 잠시 후 다시 시도하세요.');
+  var quota = safeQuota_();
+  if (quota !== null && quota < 1) throw new UserError_('오늘 보낼 수 있는 메일 수를 다 썼습니다(구글 일일 한도).');
+
+  var result = '발송';
+  try {
+    MailApp.sendEmail({
+      to: m.to.join(','), cc: m.cc.join(','), subject: m.subject,
+      body: m.body, htmlBody: m.html, name: '팀 예산관리'
+    });
+  } catch (e) {
+    result = '실패: ' + e.message;
+  }
+  withLock_(function () {
+    ensureSheet_(SHEET.MAILLOG, HEADERS.MAILLOG).appendRow([
+      nowText_(), m.dept, m.to.join(', '), m.cc.join(', '), m.subject, user.이름 + ' (' + user.아이디 + ')', result
+    ].map(safeCell_));
+  });
+  if (result !== '발송') throw new Error('메일 발송 실패 — ' + result);
+  cache.put(key, '1', MAIL.SAME_DEPT_GAP_SEC);
+  return { ok: true, data: { dept: m.dept, to: m.to, cc: m.cc, subject: m.subject } };
+}
+
+function safeQuota_() {
+  try { return MailApp.getRemainingDailyQuota(); } catch (e) { return null; }
+}
+
+/** 부서 1곳의 알림 메일(받는 사람·제목·본문)을 만든다 */
+function buildDeptMail_(dept, memo, user) {
+  if (!dept) throw new UserError_('부서를 고르세요.');
+  var report = deptReport_(dept);
+  var contact = readContacts_().filter(function (c) { return c.부서 === dept; })[0];
+  var contactProblem = '';
+  if (!contact) contactProblem = "'담당자' 시트에 " + dept + ' 줄이 없습니다.';
+  else if (!contact.사용) contactProblem = dept + ' 담당자 알림이 꺼져 있습니다(사용=N).';
+  else if (!contact.to.length) contactProblem = "'담당자' 시트에 " + dept + ' 이메일이 비어 있거나 형식이 틀렸습니다.';
+
+  var note = str_(memo).slice(0, MAIL.MEMO_MAX);
+  var name = contact && contact.담당자 ? contact.담당자 + '님' : dept + ' 담당자님';
+  var subject = '[팀 예산관리] ' + dept + ' 예산 점검 요청 (' + report.summary + ')';
+
+  var lines = [];
+  lines.push(name + ', 안녕하세요.');
+  lines.push('팀 예산관리에서 ' + dept + '의 예산 집행에 확인이 필요한 항목이 있어 알려 드립니다.');
+  lines.push('기준일 ' + report.asOf + ' · 연간 경과 ' + report.elapsedPct + '%');
+  lines.push('');
+  if (report.items.length) {
+    lines.push('■ 예산 상태');
+    report.items.forEach(function (r) {
+      lines.push('- ' + r.항목 + ': ' + r.label + ' — 집행 ' + fmt_(r.집행) + '원 / 예산 ' + fmt_(r.예산) + '원 (' + r.rate + '%, 연말 예상 ' + r.fRate + '%)');
+    });
+    lines.push('');
+  }
+  if (report.anomalies.length) {
+    lines.push('■ 이상 지출 (같은 항목 평소 금액의 ' + MAIL.ANOMALY_MULTIPLE + '배 이상 — 입력 오류 여부 확인 부탁드립니다)');
+    report.anomalies.forEach(function (a) {
+      lines.push('- ' + a.ID + ' ' + a.일자 + ' ' + a.항목 + ' ' + fmt_(a.금액) + '원 (평소 ' + fmt_(Math.round(a.median)) + '원의 ' + a.multiple + '배) ' + a.내용);
+    });
+    lines.push('');
+  }
+  if (!report.hasIssue) { lines.push('현재 알릴 문제는 없습니다.'); lines.push(''); }
+  if (note) { lines.push('■ 보낸 사람 메모'); lines.push(note); lines.push(''); }
+  lines.push('확인: ' + MAIL.APP_URL);
+  lines.push('보낸 사람: ' + (user ? user.이름 : '') + ' (팀 예산관리 자동 알림 · 가상 데이터 실습)');
+  var body = lines.join('\n');
+
+  var html = '<div style="font-family:Malgun Gothic,sans-serif;font-size:14px;line-height:1.6;color:#3b3526">' +
+    lines.map(function (l) {
+      if (!l) return '<br>';
+      var e = htmlEsc_(l);
+      if (l.indexOf('■') === 0) return '<p style="margin:12px 0 4px;font-weight:bold;color:#2f4a33">' + e + '</p>';
+      if (l.indexOf('확인: ') === 0) return '<p><a href="' + MAIL.APP_URL + '">팀 예산관리 열기</a></p>';
+      return '<div>' + e + '</div>';
+    }).join('') + '</div>';
+
+  return {
+    dept: dept, report: report, subject: subject, body: body, html: html,
+    to: contact ? contact.to : [], cc: contact ? contact.cc : [], contactProblem: contactProblem
+  };
+}
+
+/** 부서 1곳의 진단 (화면 analysis.js 와 같은 기준) */
+function deptReport_(dept) {
+  var budgets = readBudgets_();
+  var mine = budgets.filter(function (b) { return b.부서 === dept; });
+  if (!mine.length) throw new UserError_('등록되지 않은 부서입니다: ' + dept);
+
+  var now = new Date();
+  var year = Utilities.formatDate(now, TZ, 'yyyy');
+  var Y = Number(year);
+  var dayOfYear = Number(Utilities.formatDate(now, TZ, 'D'));
+  var daysInYear = (Y % 4 === 0 && Y % 100 !== 0) || Y % 400 === 0 ? 366 : 365;
+  var elapsed = Math.min(1, dayOfYear / daysInYear);
+
+  var all = readExpenses_().filter(function (x) { return x.상태 === STATUS.NORMAL && x.일자.slice(0, 4) === year; });
+  var byItem = {};
+  all.forEach(function (x) { (byItem[x.항목] = byItem[x.항목] || []).push(x.금액); });
+  var med = {};
+  Object.keys(byItem).forEach(function (k) { med[k] = median_(byItem[k]); });
+
+  var anomalies = all.filter(function (x) {
+    return x.부서 === dept && x.금액 >= MAIL.ANOMALY_MIN && med[x.항목] > 0 && x.금액 >= med[x.항목] * MAIL.ANOMALY_MULTIPLE;
+  }).map(function (x) {
+    return { ID: x.ID, 일자: x.일자, 항목: x.항목, 금액: x.금액, 내용: x.내용, median: med[x.항목],
+      multiple: Math.round(x.금액 / med[x.항목] * 10) / 10 };
+  });
+
+  var items = mine.map(function (b) {
+    var spent = all.filter(function (x) { return x.부서 === dept && x.항목 === b.항목; })
+      .reduce(function (a, x) { return a + x.금액; }, 0);
+    var forecast = elapsed > 0 ? spent / elapsed : spent;
+    var fRate = b.연간예산 > 0 ? forecast / b.연간예산 * 100 : 0;
+    var label = spent > b.연간예산 ? '초과' : forecast > b.연간예산 ? '초과 예상' : fRate >= 90 ? '주의(소진 임박)' : '';
+    return { 항목: b.항목, 예산: b.연간예산, 집행: spent, label: label,
+      rate: b.연간예산 > 0 ? Math.round(spent / b.연간예산 * 1000) / 10 : 0, fRate: Math.round(fRate * 10) / 10 };
+  }).filter(function (r) { return r.label; });
+
+  var parts = [];
+  var cnt = function (l) { return items.filter(function (r) { return r.label === l; }).length; };
+  if (cnt('초과')) parts.push('초과 ' + cnt('초과') + '건');
+  if (cnt('초과 예상')) parts.push('초과 예상 ' + cnt('초과 예상') + '건');
+  if (cnt('주의(소진 임박)')) parts.push('주의 ' + cnt('주의(소진 임박)') + '건');
+  if (anomalies.length) parts.push('이상 지출 ' + anomalies.length + '건');
+
+  return {
+    dept: dept, asOf: Utilities.formatDate(now, TZ, 'yyyy-MM-dd'), elapsedPct: Math.round(elapsed * 1000) / 10,
+    items: items, anomalies: anomalies, issueCount: items.length + anomalies.length,
+    hasIssue: items.length + anomalies.length > 0, summary: parts.length ? parts.join('·') : '문제 없음'
+  };
+}
+
+function median_(arr) {
+  var s = arr.slice().sort(function (a, b) { return a - b; });
+  var m = Math.floor(s.length / 2);
+  return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0;
+}
+
+var EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+function emailList_(v) {
+  return str_(v).split(/[,;\s]+/).map(function (e) { return e.trim(); })
+    .filter(function (e) { return EMAIL_RE.test(e); });
+}
+
+function readContacts_() {
+  ensureContactSheet_();
+  return readRows_(SHEET.CONTACT, HEADERS.CONTACT).map(function (r) {
+    var use = str_(r.사용).toUpperCase();
+    return { 부서: str_(r.부서), 담당자: str_(r.담당자), to: emailList_(r.이메일), cc: emailList_(r['참조(CC)']),
+      사용: !(use === 'N' || use === '아니오' || use === 'FALSE') };
+  }).filter(function (c) { return c.부서; });
+}
+
+/** '담당자' 시트가 없으면 예산 시트의 부서로 줄을 미리 만들어 둔다 (이메일은 비워 둠) */
+function ensureContactSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ss.getSheetByName(SHEET.CONTACT)) return;
+  var sh = ensureSheet_(SHEET.CONTACT, HEADERS.CONTACT);
+  var depts = unique_(readBudgets_().map(function (b) { return b.부서; }));
+  if (depts.length) {
+    sh.getRange(2, 1, depts.length, HEADERS.CONTACT.length)
+      .setValues(depts.map(function (d) { return [d, '', '', '', 'Y']; }));
+  }
+  sh.getRange('C1').setNote('알림 받을 이메일. 여러 명이면 쉼표(,)로 구분');
+  sh.getRange('D1').setNote('참조로 받을 이메일(선택). 여러 명이면 쉼표(,)로 구분');
+  sh.getRange('E1').setNote('Y = 알림 받음 / N = 안 받음');
+  sh.getRange('E2:E').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList(['Y', 'N'], true).setAllowInvalid(false).build());
+  sh.setColumnWidth(3, 260); sh.setColumnWidth(4, 220);
+}
+
+/** 시트가 없으면 머리글과 함께 만든다 */
+function ensureSheet_(name, headers) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(name);
+  if (sh) return sh;
+  sh = ss.insertSheet(name);
+  sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold').setBackground('#eef3f8');
+  sh.setFrozenRows(1);
+  return sh;
+}
+
+function htmlEsc_(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
 }
 
 // ───────────────────────── 로그인 ─────────────────────────

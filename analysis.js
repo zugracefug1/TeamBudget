@@ -363,6 +363,14 @@
         '<td class="wrap">' + esc(r.advice) + '</td></tr>';
     }).join('');
 
+    // 부서별 알릴 문제 수 (초과·초과 예상·주의 + 이상 지출) — 알림 카드용
+    a.deptIssues = a.depts.map(function (d) {
+      var n = a.rows.filter(function (r) { return r.부서 === d && (r.status === 'over' || r.status === 'risk' || r.status === 'watch'); }).length;
+      var an = a.anomalies.filter(function (x) { return x.x.부서 === d; }).length;
+      return { 부서: d, count: n + an, budget: n, anomaly: an };
+    });
+    if (typeof opts === 'object' && opts && typeof opts.onIssues === 'function') opts.onIssues(a.deptIssues);
+
     $('an-anom-body').innerHTML = a.anomalies.length ? a.anomalies.map(function (n) {
       return '<tr><td>' + esc(n.x.ID) + '</td><td>' + esc(n.x.일자) + '</td><td>' + esc(n.x.부서) + '</td><td>' + esc(n.x.항목) + '</td>' +
         '<td class="num">' + won(n.x.금액) + '</td><td class="num">' + won(n.median) + '</td>' +

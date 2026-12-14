@@ -192,10 +192,63 @@
   function renderAnalysis() {
     if (!analysisData || !window.BudgetAnalysis) return;
     try {
-      window.BudgetAnalysis.render(analysisData, budgets, { excludeAnomalies: $('an-exclude').checked });
+      window.BudgetAnalysis.render(analysisData, budgets, {
+        excludeAnomalies: $('an-exclude').checked, onIssues: renderNotifyList
+      });
     } catch (e) {
       showMsg('분석 화면을 그리지 못했습니다: ' + e.message, 'error');
     }
+  }
+
+  // ── 담당 부서 알림 메일 ──
+  var previewDept = null;
+  function showNotifyMsg(text, type) {
+    var el = $('notify-msg');
+    el.textContent = text;
+    el.className = 'msg show ' + (type || 'info');
+  }
+  function renderNotifyList(issues) {
+    var list = issues.filter(function (d) { return d.count > 0; });
+    $('notify-list').innerHTML = list.length ? list.map(function (d) {
+      var parts = [];
+      if (d.budget) parts.push('예산 ' + d.budget + '건');
+      if (d.anomaly) parts.push('이상 지출 ' + d.anomaly + '건');
+      return '<div class="notify-item"><span class="nm">' + esc(d.부서) + '</span><span class="cnt">' + esc(parts.join(' · ')) + '</span>' +
+        '<button type="button" class="small" data-notify="' + esc(d.부서) + '">✉ 미리보기</button></div>';
+    }).join('') : '<span class="empty">지금 알릴 문제가 있는 부서가 없습니다.</span>';
+  }
+  function previewNotify(dept) {
+    previewDept = dept;
+    $('notify-msg').className = 'msg';
+    $('btn-np-send').disabled = true;
+    return api('notifyPreview', { dept: dept, memo: $('np-memo').value }).then(function (r) {
+      var d = r.data;
+      $('np-to').textContent = d.to.length ? d.to.join(', ') : '(없음)';
+      $('np-cc').textContent = d.cc.join(', ');
+      $('np-cc-row').hidden = !d.cc.length;
+      $('np-subject').textContent = d.subject;
+      $('np-body').textContent = d.body;
+      $('notify-preview').hidden = false;
+      if (d.contactProblem) showNotifyMsg(d.contactProblem + " 스프레드시트의 '담당자' 탭을 채워 주세요.", 'warn');
+      else if (!d.hasIssue) showNotifyMsg('이 부서에는 지금 알릴 문제가 없습니다.', 'info');
+      $('btn-np-send').disabled = !!d.contactProblem || !d.hasIssue;
+    }).catch(function (e) { showNotifyMsg('미리보기 실패: ' + e.message, 'error'); });
+  }
+  function sendNotify() {
+    if (!previewDept) return;
+    var to = $('np-to').textContent;
+    if (!window.confirm(previewDept + ' 담당자(' + to + ')에게 메일을 보낼까요?\n보낸 기록은 발송이력 시트에 남습니다.')) return;
+    var btn = $('btn-np-send');
+    btn.disabled = true; btn.textContent = '보내는 중…';
+    api('notify', { dept: previewDept, memo: $('np-memo').value }).then(function (r) {
+      showNotifyMsg('보냈습니다: ' + r.data.dept + ' → ' + r.data.to.join(', '), 'ok');
+      $('notify-preview').hidden = true;
+      $('np-memo').value = '';
+    }).catch(function (e) {
+      showNotifyMsg('발송 실패: ' + e.message, 'error');
+    }).then(function () {
+      btn.disabled = false; btn.textContent = '📨 메일 보내기';
+    });
   }
 
   // ── 탭 ──
@@ -446,6 +499,13 @@
       t.addEventListener('click', function () { showTab(t.getAttribute('data-tab')); });
     });
     $('an-exclude').addEventListener('change', renderAnalysis);
+    $('notify-list').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-notify]');
+      if (b) previewNotify(b.getAttribute('data-notify'));
+    });
+    $('btn-np-refresh').addEventListener('click', function () { if (previewDept) previewNotify(previewDept); });
+    $('btn-np-send').addEventListener('click', sendNotify);
+    $('btn-np-close').addEventListener('click', function () { $('notify-preview').hidden = true; previewDept = null; });
     $('btn-print').addEventListener('click', function () { showTab('tab-analysis'); window.print(); });
     if (window.BudgetAnalysis) window.BudgetAnalysis.bindTooltip($('tab-analysis'));
     $('btn-logout').addEventListener('click', onLogout);

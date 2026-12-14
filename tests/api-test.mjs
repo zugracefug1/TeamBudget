@@ -298,8 +298,40 @@ if (TEST_VIEW_ID && TEST_VIEW_PW) {
   check('등록 거부', vc.ok === false && vc.error.includes('권한'), JSON.stringify(vc));
   const vd = await call('delete', { id: 'E-0001' }, undefined, vt);
   check('삭제 거부', vd.ok === false && vd.error.includes('권한'));
+  const vn = await call('notify', { dept: '품질팀' }, undefined, vt);
+  check('메일 발송 거부', vn.ok === false && vn.error.includes('권한'));
 } else {
   console.log('※ TEST_VIEW_ID / TEST_VIEW_PW 없음 → 열람 권한 시험 건너뜀');
+}
+
+// ── 12단계: 담당자 알림 ──
+console.log('[알림 미리보기]');
+const np0 = await call('notifyPreview', { dept: '생산팀' }, undefined, '');
+check('토큰 없음 → AUTH', np0.ok === false && np0.code === 'AUTH');
+const npBad = await call('notifyPreview', { dept: '영업팀' });
+check('없는 부서 → 거부', npBad.ok === false, JSON.stringify(npBad));
+// 데이터에 따라 문제 부서가 달라지므로, 문제가 있는 부서를 찾아서 시험한다
+let issueDept = null, np1 = null;
+for (const d of ['생산팀', '품질팀', '관리팀']) {
+  const r = await call('notifyPreview', { dept: d, memo: '<b>확인</b> 부탁' });
+  check(`${d} 미리보기 ok + 제목에 부서`, r.ok && r.data.subject.includes(d), JSON.stringify(r).slice(0, 200));
+  if (r.ok && !r.data.hasIssue) check(`${d} 문제 없음 → 제목에 '문제 없음'`, r.data.subject.includes('문제 없음'));
+  if (r.ok && r.data.hasIssue && !issueDept) { issueDept = d; np1 = r; }
+}
+check('문제 있는 부서 1곳 이상', !!issueDept);
+check('본문에 문제 내용 포함', np1 && /초과|주의|이상 지출/.test(np1.data.body), np1 && np1.data.body);
+check('메모가 글자 그대로 들어감', np1 && np1.data.body.includes('<b>확인</b> 부탁'));
+check('받는 사람은 담당자 시트에서만', np1 && Array.isArray(np1.data.to));
+const npInject = await call('notifyPreview', { dept: issueDept || '관리팀', to: 'attacker@example.com' });
+check('요청에 넣은 주소는 무시', npInject.ok && !npInject.data.to.includes('attacker@example.com'));
+if (process.env.TEST_SEND === '1') {
+  console.log('[알림 실제 발송 — TEST_SEND=1]');
+  const sent = await call('notify', { dept: process.env.TEST_SEND_DEPT || issueDept, memo: '[자동시험] 발송 시험' });
+  check('발송 ok', sent.ok === true, JSON.stringify(sent));
+  const again = await call('notify', { dept: process.env.TEST_SEND_DEPT || issueDept });
+  check('10분 안 재발송 → 거부', again.ok === false && again.error.includes('10분'), JSON.stringify(again));
+} else {
+  console.log('※ TEST_SEND=1 이 아니라 실제 메일 발송 시험은 건너뜀');
 }
 
 console.log('[시험 데이터 정리]');
