@@ -3,11 +3,9 @@
 마지막 갱신: 2026-12-14
 
 ## 현재 상태
-- 1~6단계 완료. 웹앱 @5 배포(버전 4는 사용자 편집기 배포분이라 건너뜀), API 자동 시험 61/61 통과.
-- 사용자 배포 @4 는 보관(삭제) 완료 → 남은 배포: @HEAD(개발용) + 우리 배포 1개.
-- 시트에 [자동시험] 데이터가 쌓이는 중 (7단계 후 setupSheets 재실행으로 초기화할지 결정).
-- 화면 수정·삭제 버튼 동작은 헤드리스 클릭 시험을 못 해 사용자 사용 중 확인 필요.
-- **다음: 7단계 변경이력 + 동시 저장 시험 — 시작 전 확인받기.**
+- 1~8단계 완료. 최종 배포 @8, API 자동 시험 79/79. 시험 데이터 37건은 상태=삭제로 정리 → 정상 지출 30건(초기 상태).
+- 9단계: 폴더 전용 git 저장소 생성·첫 커밋 완료. gh 기기 로그인이 이 환경에서 완료되지 않아(2회) 사용자가 웹에서 저장소 생성 → Claude 가 git push → 사용자가 Pages 설정하는 대체 경로로 진행.
+- **다음(사용자 요청): GitHub 배포 완료 후 '계정' 시트 기반 로그인 기능 — 설계 확인받고 prd·plan 개정 후 구현.**
 
 ## 단계별 현황
 | 단계 | 내용 | 상태 | 완료일 | 🙋 사용자 몫 |
@@ -19,21 +17,21 @@
 | 4 | 등록 | 완료 | 2026-12-14 | 없음 |
 | 5 | 수정 | 완료 | 2026-12-14 | 없음 |
 | 6 | 삭제 | 완료 | 2026-12-14 | 없음 |
-| 7 | 변경이력 + 동시 저장 시험 | 대기 | | 없음 |
-| 8 | Apps Script 최종 배포 | 대기 | | 없음 |
-| 9 | GitHub Pages 공개 | 대기 | | ⑤ GitHub 로그인 허용 |
+| 7 | 변경이력 + 동시 저장 시험 | 완료 | 2026-12-14 | 없음 |
+| 8 | Apps Script 최종 배포 | 완료 | 2026-12-14 | 없음 |
+| 9 | GitHub Pages 공개 | 진행중 | | ⑤ gh 로그인 실패 → 대체: 웹에서 저장소 생성·Pages 설정 |
 
 상태 값: 대기 / 진행중 / 사용자 확인 대기 / 완료
 
 ## 확인이 필요한 결정
 - [x] 예산 초과 시 "저장하고 경고" (기본값으로 진행)
 - [x] 가상 부서·항목 이름: 생산팀/품질팀/관리팀, 소모품비/교육비/출장비/회의비
-- [ ] 9단계 공개 저장소 이름 (예: TeamBudget)
+- [x] 9단계 공개 저장소 이름: TeamBudget (사용자 '9단계까지 빠르게' 지시)
 
 ## 기록할 값 (비밀 아님)
 - 스프레드시트 주소: https://drive.google.com/open?id=1RQ_hZxIToY83srl2-rbQiqcgwyXjv_8OoNRL4xBwjt4
 - Apps Script 편집기: https://script.google.com/d/1p8H0O1ABMMrSBP05tiwhi511Vok4yzp6kqORPlER_yr5k1dMXnDUQ31Z/edit
-- Apps Script 배포 ID: AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A (현재 @5)
+- Apps Script 배포 ID: AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A (현재 @8)
 - 웹앱 주소: https://script.google.com/macros/s/AKfycbzvECsp4sLXKSh3EYOVHGT9_ZIUczhle22sENv6eh1BzYeI98t5k66-IZ9GEcsgXpK06A/exec (docs/config.js 에도 기록)
 - GitHub Pages 주소: (9단계 후)
 
@@ -51,3 +49,6 @@
 - 2026-12-14: 열려 있던 편집기 탭의 1단계 코드가 구글 HEAD 를 덮어씀 → 사용자가 그 상태로 새 배포 @4 생성(API 없음). 우리 배포 @3 은 영향 없음. 로컬 최신 코드로 다시 push 해 HEAD 복구·일치 확인.
 - 2026-12-14: 사용자 동의로 @4 배포 보관(clasp delete-deployment), 주소 404 확인.
 - 2026-12-14: 6단계 — delete(상태·수정일시만 변경, 이미 삭제 거부, 이전/새값 이력). 화면 삭제 버튼+확인 창+목록 메시지, 수정 중인 건 삭제 시 수정 모드 해제. @5 배포, 시험 61/61(삭제 건 수정 거부·ID 재사용 없음 포함).
+- 2026-12-14: 7단계 — history API(최신순·limit·id 필터, JSON 풀어서 반환), 화면 변경이력 표(변경 필드 diff, ID 클릭 필터). 동시 10건 시험에서 2건 잠금 대기(10초) 초과 → LOCK_WAIT_MS 30초로 올려 10/10 성공. 시험 79/79.
+- 2026-12-14: 8단계 — @8 '8단계 최종' 배포, 배포 목록 @HEAD+@8 만 남음 확인, [자동시험] 37건 소프트 삭제로 정리.
+- 2026-12-14: 9단계 — README 작성, TeamBudget 폴더 git init(main)·첫 커밋(.clasp.json 제외, 비밀값 검사 통과). gh auth login --web 2회 미완료.
